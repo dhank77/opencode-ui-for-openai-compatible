@@ -1,64 +1,64 @@
-# Rencana Implementasi Skill: `add-provider` (OpenAI-Compatible)
+# Implementation Plan: `add-provider` Skill (OpenAI-Compatible)
 
-## 1. Latar Belakang & Tujuan
-OpenCode belum menyediakan antarmuka grafis (UI) maupun TUI bawaan untuk menambahkan *custom endpoint* berjenis `@ai-sdk/openai-compatible` beserta daftar modelnya secara otomatis. Pengguna harus mengedit file `opencode.json` secara manual.
+## 1. Background & Goal
+OpenCode does not provide a built-in GUI or TUI for automatically adding an `@ai-sdk/openai-compatible` *custom endpoint* together with its model list. Users have to edit `opencode.json` by hand.
 
-**Tujuan Skill:**
-Membuat **Agent Skill** di OpenCode yang memungkinkan pengguna mendaftarkan provider OpenAI-compatible baru secara interaktif lewat chat—mulai dari mengambil daftar model otomatis via `GET /models`, memilih model yang diinginkan, hingga menulis konfigurasi valid ke `opencode.json`.
-
----
-
-## 2. Struktur & Lokasi File
-Skill dirancang dalam format *single-file* (`SKILL.md`) dengan *inline script* agar mudah dipasang tanpa dependensi eksternal tambahan.
-
-- **Lokasi Global:** `~/.config/opencode/skills/add-provider/SKILL.md`
-- **Lokasi Proyek (Opsional):** `.opencode/skills/add-provider/SKILL.md`
-- **Pemicu (Trigger):**
-  - Pemanggilan eksplisit: `@add-provider`
-  - Pemanggilan natural: *"tambahkan provider openai compatible"*, *"tambah custom endpoint"*, *"daftar model baru ke opencode"*
+**Skill goal:**
+Build an OpenCode **Agent Skill** that lets users register a new OpenAI-compatible provider interactively through chat. The skill fetches the model list automatically via `GET /models`, lets the user pick models, and writes a valid configuration to `opencode.json`.
 
 ---
 
-## 3. Alur Kerja (User & Agent Flow)
+## 2. Structure & File Location
+The skill is a `SKILL.md` plus a bundled stdlib-only Python helper (`scripts/add_provider.py`), so it installs without extra external dependencies.
+
+- **Global location:** `~/.config/opencode/skills/add-provider/`
+- **Project location (optional):** `.opencode/skills/add-provider/`
+- **Triggers:**
+  - Explicit invocation: `@add-provider`
+  - Natural language: *"add an openai compatible provider"*, *"add a custom endpoint"*, *"register new models in opencode"*
+
+---
+
+## 3. Workflow (User & Agent Flow)
 
 ```text
-[User memanggil @add-provider]
+[User invokes @add-provider]
        │
        ▼
-[1. Input Parameter Dasar] ──► Base URL, API Key / {env:VAR}, Nama Provider, Target Config
+[1. Basic parameters]      ──► Base URL, API key / {env:VAR}, provider name, target config
        │
        ▼
-[2. Fetch Daftar Model]    ──► Eksekusi GET <baseURL>/models via Python inline
-       │                       (Fallback ke input manual jika endpoint gagal)
+[2. Fetch model list]      ──► GET <baseURL>/models via the Python helper
+       │                       (fall back to manual input if the endpoint fails)
        ▼
-[3. Seleksi Model (UI Chat)]─► Agent menampilkan daftar bernomor -> User memilih nomor/nama
+[3. Model selection (chat)]──► Agent shows a numbered list -> user picks numbers/names
        │
        ▼
-[4. Merge ke opencode.json]──► Baca JSON existing -> Tambah blok provider -> Simpan tanpa menimpa config lama
+[4. Merge into opencode.json]► Read existing JSON -> add provider block -> save without overwriting other config
        │
        ▼
-[5. Selesai & Verifikasi]  ──► Konfirmasi sukses & instruksi membuka pemilih model (/models)
+[5. Done & verify]         ──► Confirm success & tell the user to open the model picker (/models)
 ```
 
 ---
 
-## 4. Spesifikasi Teknis & Skema Output
+## 4. Technical Specification & Output Schema
 
-### A. Penanganan API Key & Environment Variable
-- Saat tahap **Fetch (`/models`)**: Jika input berupa `{env:NAMA_VAR}`, skrip akan membaca nilai asli dari `os.environ` untuk otentikasi HTTP request.
-- Saat tahap **Simpan (`opencode.json`)**: Skrip tetap menyimpan string `{env:NAMA_VAR}` apa adanya agar kredensial tidak bocor dalam bentuk *plain-text* di file konfigurasi.
+### A. API Key & Environment Variable Handling
+- **Fetch stage (`/models`):** if the input is `{env:VAR_NAME}`, the script reads the real value from `os.environ` to authenticate the HTTP request.
+- **Save stage (`opencode.json`):** the script stores the `{env:VAR_NAME}` string verbatim, so credentials are never written to the config file in plain text.
 
-### B. Target Output di `opencode.json`
+### B. Target Output in `opencode.json`
 ```json
 {
   "$schema": "https://opencode.ai/config.json",
   "provider": {
     "<provider-id-slug>": {
       "npm": "@ai-sdk/openai-compatible",
-      "name": "<Nama Provider>",
+      "name": "<Provider Name>",
       "options": {
-        "baseURL": "<https://endpoint-api/v1>",
-        "apiKey": "<{env:API_KEY} atau key langsung>"
+        "baseURL": "<https://api-endpoint/v1>",
+        "apiKey": "<{env:API_KEY} or a literal key>"
       },
       "models": {
         "<model-id-1>": {
@@ -76,17 +76,17 @@ Skill dirancang dalam format *single-file* (`SKILL.md`) dengan *inline script* a
 
 ---
 
-## 5. Edge Cases & Mitigasi Risiko
-1. **File `opencode.json` belum ada:** Skrip otomatis membuat direktori induk dan menginisialisasi file dengan properti `$schema` standar OpenCode.
-2. **File `opencode.jsonc` (JSON with Comments):** Perlu diperhatikan bahwa parser `json` standar Python tidak mendukung komentar `//`. Jika target menggunakan `.jsonc`, agen perlu menghapus komentar sementara atau menggunakan parser yang sesuai.
-3. **Endpoint lokal tanpa `/models` atau tanpa auth:** Parameter `apiKey` bersifat opsional (tidak menyertakan header `Authorization` jika kosong). Jika `GET /models` gagal/404, agen beralih meminta daftar ID model secara manual dari pengguna.
-4. **Konfigurasi lama tertimpa:** Menggunakan metode *read-modify-write* (`setdefault("provider", {})`) agar pengaturan provider lain, MCP, atau tema di `opencode.json` tetap aman.
+## 5. Edge Cases & Risk Mitigation
+1. **`opencode.json` does not exist yet:** the script creates the parent directory and initializes the file with the standard OpenCode `$schema` property.
+2. **`opencode.jsonc` (JSON with Comments):** Python's standard `json` parser does not support `//` comments. The helper strips comments and trailing commas before parsing, but comments are lost on rewrite; a timestamped backup preserves the original.
+3. **Local endpoints without `/models` or without auth:** `apiKey` is optional (no `Authorization` header is sent when empty). If `GET /models` fails or returns 404, the agent asks the user for model IDs manually.
+4. **Overwriting existing config:** a *read-modify-write* approach (`setdefault("provider", {})`) keeps other providers, MCP servers, themes, etc. in `opencode.json` intact.
 
 ---
 
-## 6. Checklist Implementasi
-- [ ] Buat direktori `~/.config/opencode/skills/add-provider/`.
-- [ ] Tulis file `SKILL.md` lengkap dengan frontmatter (`name` & `description`) dan instruksi eksekusi Python.
-- [ ] Uji coba pemanggilan skill di OpenCode dengan endpoint lokal (misal Ollama/LM Studio) maupun endpoint cloud (misal OpenRouter/LiteLLM).
-- [ ] Verifikasi hasil struktur `opencode.json` dan pastikan model muncul di menu `/models`.
-- [ ] *(Opsional)* Buat *custom slash command* di `~/.config/opencode/commands/add-provider.md` sebagai pintasan cepat.
+## 6. Implementation Checklist
+- [x] Create the `~/.config/opencode/skills/add-provider/` directory.
+- [x] Write `SKILL.md` with frontmatter (`name` & `description`) and execution instructions, plus `scripts/add_provider.py`.
+- [ ] Test invoking the skill in OpenCode with a local endpoint (e.g. Ollama/LM Studio) and a cloud endpoint (e.g. OpenRouter/LiteLLM).
+- [ ] Verify the resulting `opencode.json` structure and confirm the models appear in the `/models` menu.
+- [ ] *(Optional)* Create a custom slash command at `~/.config/opencode/commands/add-provider.md` as a shortcut.
