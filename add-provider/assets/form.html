@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenCode · Add OpenAI-compatible provider</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --line: #dde2e8;
+    --accent: #2f6fed; --accent-text: #ffffff; --ok: #1a7f4b; --warn: #9a6200; --err: #c0362c;
+    --ok-bg: #e7f6ee; --warn-bg: #fff5e0; --err-bg: #fdecea; --input: #ffffff; --row: #f1f4f8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --card: #1a1f25; --text: #e6e9ee; --muted: #9aa5b3; --line: #2c333c;
+      --accent: #5b8cff; --accent-text: #0b0e12; --ok: #4cc38a; --warn: #e3a83b; --err: #ff6b5e;
+      --ok-bg: #12291e; --warn-bg: #2d2412; --err-bg: #2e1614; --input: #12161b; --row: #20262d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 120px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+            padding: 20px; margin-bottom: 16px; }
+  h2 { font-size: 15px; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+  h2 .n { width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--accent-text);
+          font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+  label { display: block; font-weight: 600; margin: 12px 0 4px; }
+  label:first-of-type { margin-top: 0; }
+  .hint { color: var(--muted); font-size: 12.5px; margin-top: 4px; }
+  input[type=text], input[type=password], input[type=number], select {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--input); color: var(--text); font: inherit; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+  @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; background: transparent; color: var(--text); padding: 6px 12px; cursor: pointer; font: inherit; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button.on { background: var(--accent); color: var(--accent-text); }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > input { flex: 1; }
+  button.btn { border: 1px solid var(--line); background: var(--card); color: var(--text);
+               padding: 8px 14px; border-radius: 6px; cursor: pointer; font: inherit; white-space: nowrap; }
+  button.btn:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  .msg { padding: 10px 12px; border-radius: 6px; margin-top: 12px; font-size: 13px; white-space: pre-wrap; }
+  .msg.ok { background: var(--ok-bg); color: var(--ok); }
+  .msg.warn { background: var(--warn-bg); color: var(--warn); }
+  .msg.err { background: var(--err-bg); color: var(--err); }
+  .hidden { display: none !important; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin: 14px 0 8px; flex-wrap: wrap; }
+  .toolbar input { flex: 1; min-width: 180px; }
+  .count { color: var(--muted); font-size: 13px; }
+  .models { border: 1px solid var(--line); border-radius: 6px; max-height: 420px; overflow: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  th { position: sticky; top: 0; background: var(--card); font-size: 12px; color: var(--muted); font-weight: 600; z-index: 1; }
+  tr.sel td { background: var(--row); }
+  td.id { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; word-break: break-all; }
+  td input[type=number] { width: 110px; padding: 4px 6px; }
+  td.cb { width: 34px; }
+  .empty { padding: 24px; text-align: center; color: var(--muted); }
+  .badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--row); color: var(--muted); margin-left: 6px; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; background: var(--card); border-top: 1px solid var(--line); }
+  footer .in { max-width: 860px; margin: 0 auto; padding: 12px 20px; display: flex; gap: 10px; align-items: center; }
+  footer .sp { flex: 1; color: var(--muted); font-size: 13px; }
+  code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
+  ul.res { margin: 8px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>Add an OpenAI-compatible provider</h1>
+  <p class="sub">Registers a custom endpoint in OpenCode's <code>opencode.json</code>. Nothing is written until you click <b>Save</b>.</p>
+
+  <section>
+    <h2><span class="n">1</span> Connection</h2>
+    <label for="preset">Preset</label>
+    <select id="preset">
+      <option value="">Custom endpoint</option>
+      <option value="http://localhost:11434/v1|Ollama (local)|">Ollama (local)</option>
+      <option value="http://localhost:1234/v1|LM Studio (local)|">LM Studio (local)</option>
+      <option value="http://localhost:4000/v1|LiteLLM|LITELLM_API_KEY">LiteLLM proxy</option>
+      <option value="http://localhost:8000/v1|vLLM|">vLLM</option>
+      <option value="http://localhost:8080/v1|llama.cpp|">llama.cpp server</option>
+      <option value="https://openrouter.ai/api/v1|OpenRouter (custom)|OPENROUTER_API_KEY">OpenRouter</option>
+    </select>
+
+    <label for="baseUrl">Base URL</label>
+    <input id="baseUrl" type="text" placeholder="https://api.example.com/v1" autocomplete="off">
+    <div class="hint">Usually ends in <code>/v1</code>. Don't include <code>/chat/completions</code>.</div>
+
+    <div class="grid">
+      <div>
+        <label for="name">Provider name</label>
+        <input id="name" type="text" placeholder="My LiteLLM" autocomplete="off">
+      </div>
+      <div>
+        <label for="pid">Provider ID</label>
+        <input id="pid" type="text" placeholder="my-litellm" autocomplete="off">
+        <div class="hint">Models are referenced as <code><span id="pidEcho">provider-id</span>/model-id</code>.</div>
+      </div>
+    </div>
+
+    <label>API key</label>
+    <div class="seg" id="keyMode">
+      <button type="button" data-m="env" class="on">Environment variable</button>
+      <button type="button" data-m="raw">Paste key</button>
+      <button type="button" data-m="none">No key</button>
+    </div>
+    <div id="keyEnv">
+      <label for="envVar">Variable name</label>
+      <input id="envVar" type="text" placeholder="MY_PROVIDER_API_KEY" autocomplete="off">
+      <div class="hint">Saved as <code>{env:<span id="envEcho">VAR</span>}</code>, so the key never lands in the config file. The variable must be set where OpenCode runs.</div>
+      <label for="testKey">Key for fetching models <span class="badge">optional · not saved</span></label>
+      <input id="testKey" type="password" placeholder="Only needed if the variable isn't set yet" autocomplete="off">
+    </div>
+    <div id="keyRaw" class="hidden">
+      <label for="rawKey">API key</label>
+      <input id="rawKey" type="password" placeholder="sk-..." autocomplete="off">
+      <div class="msg warn">This key will be stored in plain text in the config file. An environment variable is safer.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">2</span> Config file</h2>
+    <label for="cfgSel">Where to save</label>
+    <select id="cfgSel"></select>
+    <input id="cfgCustom" type="text" class="hidden" placeholder="C:\path\to\opencode.json" style="margin-top:8px">
+    <div id="cfgInfo" class="hint"></div>
+    <div id="collide" class="msg warn hidden">
+      Provider <b id="collideId"></b> already exists in this file.
+      <div style="margin-top:6px">
+        <label style="display:inline;font-weight:400"><input type="radio" name="mode" value="merge" checked> Merge: keep its models and add the selected ones</label><br>
+        <label style="display:inline;font-weight:400"><input type="radio" name="mode" value="replace"> Replace the whole provider block</label>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">3</span> Models</h2>
+    <div class="row">
+      <button class="btn primary" id="fetchBtn" type="button">Fetch models from endpoint</button>
+      <span class="count" id="fetchStatus"></span>
+    </div>
+    <div id="fetchMsg"></div>
+
+    <div class="toolbar">
+      <input id="filter" type="text" placeholder="Filter models…" autocomplete="off">
+      <button class="btn" type="button" id="selAll">Select visible</button>
+      <button class="btn" type="button" id="selNone">Clear</button>
+    </div>
+    <div class="models">
+      <table>
+        <thead><tr><th class="cb"></th><th>Model ID</th><th>Context</th><th>Max output</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty" id="empty">Fetch models from the endpoint, or add model IDs manually below.</div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <input id="manual" type="text" placeholder="Add model IDs manually (comma-separated)" autocomplete="off">
+      <button class="btn" type="button" id="addManual">Add</button>
+    </div>
+    <div class="hint">Empty limits default to <span id="defCtx"></span> context / <span id="defOut"></span> output tokens. Set the real values if you know them.</div>
+  </section>
+
+  <section id="result" class="hidden"></section>
+</main>
+
+<footer>
+  <div class="in">
+    <span class="sp" id="selCount">No models selected</span>
+    <button class="btn" type="button" id="cancelBtn">Cancel</button>
+    <button class="btn primary" type="button" id="saveBtn">Save to opencode.json</button>
+  </div>
+</footer>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+const state = { keyMode: "env", models: [], selected: new Map(), pidTouched: false, envTouched: false,
+                existing: {}, defaults: {}, done: false };
+
+async function api(route, body) {
+  const r = await fetch(route, { method: "POST", headers: { "Content-Type": "application/json", "X-Token": TOKEN },
+                                 body: JSON.stringify(body || {}) });
+  return r.json();
+}
+function slug(s) { return (s || "").toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-._]+|[-._]+$/g, ""); }
+function envName(s) { return (slug(s).replace(/[^a-z0-9]+/g, "_").toUpperCase() || "MY_PROVIDER") + "_API_KEY"; }
+function msg(el, kind, text) { el.innerHTML = ""; if (!text) return; const d = document.createElement("div");
+  d.className = "msg " + kind; d.textContent = text; el.appendChild(d); }
+function fmt(n) { return n ? (n >= 1000 ? Math.round(n / 1000) + "k" : String(n)) : ""; }
+
+function apiKeyValue() {
+  if (state.keyMode === "env") { const v = $("envVar").value.trim(); return v ? `{env:${v}}` : ""; }
+  if (state.keyMode === "raw") return $("rawKey").value.trim();
+  return "";
+}
+function configPath() { return $("cfgSel").value === "__custom" ? $("cfgCustom").value.trim() : $("cfgSel").value; }
+
+// ---- connection ----
+$("preset").addEventListener("change", (e) => {
+  if (!e.target.value) return;
+  const [url, name, env] = e.target.value.split("|");
+  $("baseUrl").value = url; $("name").value = name; state.pidTouched = false; syncPid();
+  if (env) { setKeyMode("env"); $("envVar").value = env; state.envTouched = true; }
+  else { setKeyMode("none"); }
+  syncEnv();
+});
+$("name").addEventListener("input", syncPid);
+$("pid").addEventListener("input", () => { state.pidTouched = true; $("pid").value = slug($("pid").value) || $("pid").value.toLowerCase(); syncCollide(); echo(); });
+$("envVar").addEventListener("input", () => { state.envTouched = true; $("envVar").value = $("envVar").value.replace(/[^A-Za-z0-9_]/g, "_"); syncEnv(); });
+function syncPid() {
+  if (!state.pidTouched) $("pid").value = slug($("name").value);
+  if (!state.envTouched && state.keyMode === "env") $("envVar").value = $("name").value ? envName($("name").value) : "";
+  syncEnv(); syncCollide(); echo();
+}
+function syncEnv() { $("envEcho").textContent = $("envVar").value || "VAR"; }
+function echo() { $("pidEcho").textContent = $("pid").value || "provider-id"; }
+function setKeyMode(m) {
+  state.keyMode = m;
+  document.querySelectorAll("#keyMode button").forEach((b) => b.classList.toggle("on", b.dataset.m === m));
+  $("keyEnv").classList.toggle("hidden", m !== "env");
+  $("keyRaw").classList.toggle("hidden", m !== "raw");
+}
+document.querySelectorAll("#keyMode button").forEach((b) => b.addEventListener("click", () => setKeyMode(b.dataset.m)));
+
+// ---- config file ----
+$("cfgSel").addEventListener("change", () => { $("cfgCustom").classList.toggle("hidden", $("cfgSel").value !== "__custom"); loadProviders(); });
+$("cfgCustom").addEventListener("change", loadProviders);
+async function loadProviders() {
+  const path = configPath(); state.existing = {};
+  if (!path) { $("cfgInfo").textContent = ""; syncCollide(); return; }
+  const r = await api("/api/providers", { config: path });
+  if (!r.ok) { $("cfgInfo").textContent = "⚠ " + r.error; syncCollide(); return; }
+  state.existing = r.providers || {};
+  const ids = Object.keys(state.existing);
+  let t = r.exists ? (ids.length ? `Existing providers: ${ids.join(", ")}` : "No providers configured yet.")
+                   : "File doesn't exist yet. It will be created.";
+  if (r.jsonc) t += "  Note: comments in this .jsonc file will be removed on save (a backup is kept).";
+  $("cfgInfo").textContent = t; syncCollide();
+}
+function syncCollide() {
+  const id = $("pid").value; const hit = id && state.existing[id];
+  $("collide").classList.toggle("hidden", !hit); $("collideId").textContent = id;
+}
+
+// ---- models ----
+$("fetchBtn").addEventListener("click", async () => {
+  const base = $("baseUrl").value.trim();
+  if (!base) { msg($("fetchMsg"), "err", "Enter a base URL first."); return; }
+  $("fetchBtn").disabled = true; $("fetchStatus").textContent = "Fetching…"; msg($("fetchMsg"));
+  try {
+    const r = await api("/api/fetch", { base_url: base, api_key: apiKeyValue(),
+                                        test_key: state.keyMode === "env" ? $("testKey").value : "" });
+    if (!r.ok) {
+      msg($("fetchMsg"), "err", [r.error, r.detail, r.warning, r.hint].filter(Boolean).join("\n"));
+      $("fetchStatus").textContent = "";
+    } else {
+      if (r.base_url && r.base_url !== base) $("baseUrl").value = r.base_url;
+      const seen = new Set(state.models.map((m) => m.id));
+      r.models.forEach((m) => { if (!seen.has(m.id)) state.models.push(m); else Object.assign(state.models.find((x) => x.id === m.id), m); });
+      $("fetchStatus").textContent = `${r.count} model${r.count === 1 ? "" : "s"} found`;
+      if (r.warning) msg($("fetchMsg"), "warn", r.warning);
+      render();
+    }
+  } catch (e) { msg($("fetchMsg"), "err", "Form server unreachable: " + e); }
+  $("fetchBtn").disabled = false;
+});
+$("addManual").addEventListener("click", addManual);
+$("manual").addEventListener("keydown", (e) => { if (e.key === "Enter") addManual(); });
+function addManual() {
+  const ids = $("manual").value.split(",").map((s) => s.trim()).filter(Boolean);
+  ids.forEach((id) => {
+    if (!state.models.find((m) => m.id === id)) state.models.unshift({ id, manual: true });
+    const m = state.models.find((x) => x.id === id);
+    state.selected.set(id, { context: m.context || "", output: m.output || "" });
+  });
+  $("manual").value = ""; render();
+}
+$("filter").addEventListener("input", render);
+$("selAll").addEventListener("click", () => { visible().forEach((m) => { if (!state.selected.has(m.id)) state.selected.set(m.id, { context: m.context || "", output: m.output || "" }); }); render(); });
+$("selNone").addEventListener("click", () => { state.selected.clear(); render(); });
+function visible() { const q = $("filter").value.trim().toLowerCase(); return state.models.filter((m) => !q || m.id.toLowerCase().includes(q)); }
+
+function render() {
+  const tb = $("tbody"); tb.innerHTML = "";
+  const list = visible();
+  $("empty").classList.toggle("hidden", list.length > 0);
+  if (state.models.length && !list.length) $("empty").textContent = "No models match the filter.";
+  list.forEach((m) => {
+    const tr = document.createElement("tr"); const sel = state.selected.get(m.id);
+    if (sel) tr.className = "sel";
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = !!sel;
+    cb.addEventListener("change", () => { cb.checked ? state.selected.set(m.id, { context: m.context || "", output: m.output || "" }) : state.selected.delete(m.id); render(); });
+    const td0 = document.createElement("td"); td0.className = "cb"; td0.appendChild(cb);
+    const td1 = document.createElement("td"); td1.className = "id"; td1.textContent = m.id;
+    td1.style.cursor = "pointer"; td1.addEventListener("click", () => cb.click());
+    if (m.manual) { const b = document.createElement("span"); b.className = "badge"; b.textContent = "manual"; td1.appendChild(b); }
+    tr.append(td0, td1, numCell(m, "context", state.defaults.default_context), numCell(m, "output", state.defaults.default_output));
+    tb.appendChild(tr);
+  });
+  const n = state.selected.size;
+  $("selCount").textContent = n ? `${n} model${n === 1 ? "" : "s"} selected` : "No models selected";
+}
+function numCell(m, key, def) {
+  const td = document.createElement("td"); const inp = document.createElement("input");
+  inp.type = "number"; inp.min = "1"; inp.step = "1024";
+  const sel = state.selected.get(m.id);
+  inp.value = sel ? sel[key] : (m[key] || ""); inp.placeholder = fmt(def);
+  inp.disabled = !sel; inp.title = m[key] ? "Reported by the endpoint" : "Default: " + def;
+  inp.addEventListener("input", () => { const s = state.selected.get(m.id); if (s) s[key] = inp.value; });
+  td.appendChild(inp); return td;
+}
+
+// ---- save / cancel ----
+$("saveBtn").addEventListener("click", async () => {
+  const errs = [];
+  const base = $("baseUrl").value.trim(), pid = $("pid").value.trim(), cfg = configPath();
+  if (!base) errs.push("Base URL is required.");
+  if (!/^[a-z0-9][a-z0-9._-]*$/.test(pid)) errs.push("Provider ID must be a lowercase slug, e.g. my-litellm.");
+  if (state.keyMode === "env" && !$("envVar").value.trim()) errs.push("Enter the environment variable name, or choose “No key”.");
+  if (state.keyMode === "raw" && !$("rawKey").value.trim()) errs.push("Paste the API key, or choose another key option.");
+  if (!cfg) errs.push("Choose a config file.");
+  if (!state.selected.size) errs.push("Select at least one model.");
+  if (errs.length) { showResult("err", "Can't save yet", errs); return; }
+
+  const models = [...state.selected].map(([id, v]) => ({ id, context: Number(v.context) || null, output: Number(v.output) || null }));
+  const replace = !!state.existing[pid] && document.querySelector('input[name=mode]:checked').value === "replace";
+  $("saveBtn").disabled = true;
+  const r = await api("/api/save", { config: cfg, provider_id: pid, name: $("name").value.trim() || pid,
+                                     base_url: base, api_key: apiKeyValue(), models, replace });
+  if (!r.ok) { $("saveBtn").disabled = false; showResult("err", "Save failed", [r.error]); return; }
+  state.done = true;
+  const lines = [`Saved to ${r.config}`];
+  if (r.backup) lines.push(`Backup: ${r.backup}`);
+  lines.push(`Models: ${r.use_in_opencode.join(", ")}`);
+  if (r.jsonc_comments_dropped) lines.push("Comments from the .jsonc file were removed. The backup has the original.");
+  lines.push("Next: restart OpenCode, then open /models and pick your new model. You can close this tab.");
+  showResult("ok", "Provider added ✓", lines);
+  document.querySelectorAll("main input, main select, main button, #cancelBtn").forEach((el) => el.disabled = true);
+});
+$("cancelBtn").addEventListener("click", async () => {
+  if (!confirm("Close the form without saving?")) return;
+  await api("/api/cancel"); state.done = true;
+  showResult("warn", "Cancelled", ["Nothing was written. You can close this tab."]);
+  document.querySelectorAll("main input, main select, main button, footer button").forEach((el) => el.disabled = true);
+});
+function showResult(kind, title, lines) {
+  const s = $("result"); s.classList.remove("hidden"); s.innerHTML = "";
+  const h = document.createElement("h2"); h.textContent = title;
+  const box = document.createElement("div"); box.className = "msg " + kind;
+  const ul = document.createElement("ul"); ul.className = "res";
+  lines.forEach((l) => { const li = document.createElement("li"); li.textContent = l; ul.appendChild(li); });
+  box.appendChild(ul); s.append(h, box); s.scrollIntoView({ behavior: "smooth" });
+}
+
+// ---- init ----
+(async () => {
+  const d = await api("/api/init"); state.defaults = d;
+  $("defCtx").textContent = d.default_context; $("defOut").textContent = d.default_output;
+  if (d.base_url) $("baseUrl").value = d.base_url;
+  if (d.name) $("name").value = d.name;
+  if (d.api_key) {
+    const m = d.api_key.match(/^\{env:([A-Za-z0-9_]+)\}$/);
+    if (m) { setKeyMode("env"); $("envVar").value = m[1]; state.envTouched = true; }
+    else { setKeyMode("raw"); $("rawKey").value = d.api_key; }
+  }
+  syncPid();
+  const sel = $("cfgSel"); let chosen = d.config || "";
+  if (!chosen) { const ex = d.candidates.find((c) => c.scope === "global" && c.exists) || d.candidates.find((c) => c.scope === "global");
+                 chosen = ex ? ex.path : ""; }
+  const paths = new Set();
+  d.candidates.forEach((c) => {
+    paths.add(c.path);
+    const o = document.createElement("option"); o.value = c.path;
+    o.textContent = `${c.scope === "global" ? "Global" : c.scope === "project" ? "This project" : c.scope}: ${c.path}${c.exists ? "  (exists)" : ""}`;
+    sel.appendChild(o);
+  });
+  if (chosen && !paths.has(chosen)) { const o = document.createElement("option"); o.value = chosen; o.textContent = chosen; sel.prepend(o); }
+  const o = document.createElement("option"); o.value = "__custom"; o.textContent = "Custom path…"; sel.appendChild(o);
+  sel.value = chosen; loadProviders(); render();
+})();
+window.addEventListener("beforeunload", (e) => { if (!state.done && state.selected.size) { e.preventDefault(); } });
+</script>
+</body>
+</html>

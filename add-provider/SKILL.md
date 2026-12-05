@@ -1,6 +1,6 @@
 ---
 name: add-provider
-description: Register a new OpenAI-compatible provider (custom endpoint) in OpenCode interactively — fetches the model list from GET <baseURL>/models, lets the user pick models, and safely merges a valid `@ai-sdk/openai-compatible` block into opencode.json. Use whenever the user wants to add/connect a custom endpoint, base URL, proxy, gateway or local server to OpenCode (LiteLLM, OpenRouter, vLLM, Ollama, LM Studio, llama.cpp, Together, Groq, DeepInfra, a company gateway, etc.), add models from such an endpoint, or says things like "add an openai compatible provider", "add a custom endpoint", "register new models in opencode", "use my own API in opencode", "why doesn't my model show up in /models" — also in Indonesian: "tambahkan provider openai compatible", "tambah custom endpoint", "daftar model baru ke opencode".
+description: Register a new OpenAI-compatible provider (custom endpoint) in OpenCode through a local web form (with a chat fallback) — fetches the model list from GET <baseURL>/models, lets the user pick models, and safely merges a valid `@ai-sdk/openai-compatible` block into opencode.json. Use whenever the user wants to add/connect a custom endpoint, base URL, proxy, gateway or local server to OpenCode (LiteLLM, OpenRouter, vLLM, Ollama, LM Studio, llama.cpp, Together, Groq, DeepInfra, a company gateway, etc.), add models from such an endpoint, or says things like "add an openai compatible provider", "add a custom endpoint", "register new models in opencode", "use my own API in opencode", "why doesn't my model show up in /models" — also in Indonesian: "tambahkan provider openai compatible", "tambah custom endpoint", "daftar model baru ke opencode".
 ---
 
 # add-provider — Add an OpenAI-Compatible Provider to OpenCode
@@ -15,7 +15,40 @@ This skill walks the user through the process in chat. The error-prone parts go 
 
 Script path: `<this skill's base directory>/scripts/add_provider.py`. Run it with `python` (or `python3` if `python` is unavailable). Every subcommand prints JSON with an `ok` field. Read that output instead of guessing.
 
-Reply in the user's language. Keep questions short and offer sensible defaults, so the user can just answer "ok" to accept them.
+Reply in the user's language.
+
+## Default flow — open the web form
+
+Typing URLs, keys and model numbers into chat is clumsy, so start by opening a local web form. It covers the whole flow on one page:
+- connection presets
+- API key as an env var, a pasted key, or none
+- picking the config file, with a warning when the provider already exists
+- fetching models, then selecting them with checkboxes, a filter and editable limits
+- saving
+
+```bash
+python <skill>/scripts/add_provider.py ui --detach --cwd "<current project dir>" \
+  [--base-url "<URL>"] [--name "<Provider Name>"] [--api-key "{env:VAR}"] [--config "<path>"]
+```
+
+- Pass whatever the user already mentioned as flags so the form is pre-filled. All flags are optional.
+- `--detach` starts the form server in the background and returns right away with `url`. The browser opens automatically. The server listens on 127.0.0.1 only, uses a random token, and exits after Save/Cancel or 30 idle minutes.
+- Tell the user, briefly: the form is open in the browser (give the `url` in case no tab appeared), fill it in, click **Save**, then come back and say done.
+- When they say done, run `show` (Step 5) on the config they saved to, normally the global one, and confirm what was added. If nothing new is there, they probably cancelled or saved somewhere else; ask.
+
+Use the **chat flow** below instead when:
+- the user asks for it,
+- there is no browser (SSH/remote/headless session),
+- the `ui` command fails, or
+- the user only wants a quick change you can do directly (e.g. add one model ID to an existing provider).
+
+If your environment has a structured question tool (multiple-choice prompts), use it for the chat-flow questions.
+
+---
+
+# Chat flow (fallback)
+
+Keep questions short and offer sensible defaults, so the user can just answer "ok" to accept them.
 
 ## Step 1 — Gather parameters
 
@@ -87,7 +120,7 @@ What the script guarantees:
 - `.jsonc`: comments and trailing commas are parsed correctly, but **comments are lost** when the file is rewritten (`jsonc_comments_dropped: true`). Tell the user before writing. The backup keeps the original.
 - `{env:VAR}` is stored verbatim.
 
-## Step 5 — Confirm & verify
+## Step 5 — Confirm & verify (both flows)
 
 Show the result with `show` (the API key is masked):
 
